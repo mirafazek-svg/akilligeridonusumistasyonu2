@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Akıllı Geri Dönüşüm İstasyonu | TÜBİTAK Projesi</title>
+    <!-- Modern Yazı Tipi: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;500;700;900&display=swap" rel="stylesheet">
+    <!-- ml5.js Kütüphanesi -->
+    <script src="https://unpkg.com/ml5@0.12.2/dist/ml5.min.js"></script>
+    
+    <style>
+        /* Modern Renk Paleti ve Değişkenler */
+        :root {
+            --bg-color: #0f172a;
+            --glass-bg: rgba(255, 255, 255, 0.03);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            
+            /* Kâğıt (Mavi Tonlar) */
+            --kagit-color: #3b82f6; 
+            --kagit-glow: rgba(59, 130, 246, 0.5);
+            
+            /* Plastik (Sarı Tonlar) */
+            --plastik-color: #eab308; 
+            --plastik-glow: rgba(234, 179, 8, 0.5);
+            
+            /* Cam (Yeşil Tonlar) */
+            --cam-color: #22c55e; 
+            --cam-glow: rgba(34, 197, 94, 0.5);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at 50% -20%, #1e293b, var(--bg-color));
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-x: hidden;
+        }
+
+        /* Yükleme Ekranı (Loading) */
+        #loading {
+            position: fixed;
+            inset: 0;
+            background: var(--bg-color);
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.5s ease;
+        }
+
+        .spinner {
+            width: 80px;
+            height: 80px;
+            border: 6px solid var(--glass-border);
+            border-top-color: #38bdf8;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 25px;
+        }
+
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* Başlık Alanı */
+        header {
+            text-align: center;
+            margin-top: 40px;
+            margin-bottom: 30px;
+            animation: fadeInDown 0.8s ease;
+        }
+
+        header h1 {
+            font-size: 2.8rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, #38bdf8, #818cf8, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: -1px;
+            margin-bottom: 10px;
+        }
+
+        header p {
+            color: var(--text-muted);
+            font-size: 1.2rem;
+            font-weight: 300;
+        }
+
+        /* Ana Uygulama Düzeni */
+        .app-container {
+            width: 100%;
+            max-width: 1000px;
+            padding: 0 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            animation: fadeIn 1s ease 0.5s both;
+        }
+
+        /* Kamera (Video) Bölümü */
+        .camera-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            border-radius: 24px;
+            overflow: hidden;
+            background: #000;
+            border: 2px solid var(--glass-border);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 40px rgba(56, 189, 248, 0.15);
+            aspect-ratio: 4/3;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.3s ease;
+        }
+
+        /* Kamera Çevir Butonu */
+        .switch-camera-btn {
+            margin-top: 15px;
+            padding: 10px 24px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--glass-border);
+            color: var(--text-main);
+            border-radius: 50px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            backdrop-filter: blur(8px);
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: 'Inter', sans-serif;
+            z-index: 20;
+        }
+
+        .switch-camera-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+
+        /* Kamera Tarama Çizgisi Efekti */
+        .scanner-line {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: #38bdf8;
+            box-shadow: 0 0 25px 3px #38bdf8;
+            animation: scan 2.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+            z-index: 10;
+        }
+
+        @keyframes scan {
+            0% { top: -10px; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+
+        /* Durum Metni Göstergesi */
+        .status-display {
+            margin: 30px 0;
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            padding: 15px 50px;
+            border-radius: 50px;
+            backdrop-filter: blur(12px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            text-align: center;
+        }
+
+        #statusText {
+            font-size: 2rem;
+            font-weight: 700;
+            margin: 0;
+            transition: color 0.4s ease;
+        }
+
+        /* Çöp Kutuları Konteyneri */
+        .bins-container {
+            display: flex;
+            gap: 40px;
+            justify-content: center;
+            perspective: 1200px; /* 3D Efekti için çok önemli */
+            margin-top: 10px;
+            margin-bottom: 60px;
+        }
+
+        /* Bireysel Çöp Kutusu Sarıcısı */
+        .bin-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 170px;
+        }
+
+        /* Çöp Kutusu Kapağı */
+        .bin-lid {
+            width: 190px;
+            height: 35px;
+            border-radius: 12px;
+            transform-origin: top center;
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            position: relative;
+            top: 5px;
+            z-index: 2;
+            border: 2px solid rgba(255,255,255,0.3);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: inset 0 5px 10px rgba(255,255,255,0.2), 0 10px 20px rgba(0,0,0,0.5);
+        }
+
+        /* Kapaktaki tutacak detayı */
+        .lid-handle {
+            width: 50px;
+            height: 8px;
+            background: rgba(255,255,255,0.4);
+            border-radius: 10px;
+            position: absolute;
+            top: -12px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        /* Çöp Kutusu Gövdesi */
+        .bin-body {
+            width: 170px;
+            height: 210px;
+            border-radius: 0 0 24px 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            z-index: 1;
+            border: 2px solid rgba(255,255,255,0.2);
+            border-top: none;
+            box-shadow: inset 0 0 40px rgba(0,0,0,0.3), 0 20px 40px rgba(0,0,0,0.4);
+            overflow: hidden;
+            backdrop-filter: blur(8px);
+            transition: box-shadow 0.4s ease;
+        }
+
+        .bin-icon {
+            font-size: 3.5rem;
+            margin-bottom: 15px;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
+        }
+
+        .bin-title {
+            font-size: 1.4rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: rgba(255,255,255,0.95);
+            text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+        }
+
+        /* Renk Atamaları (Kâğıt, Plastik, Cam) */
+        #bin-kagit .bin-lid { background: linear-gradient(135deg, #60a5fa, #2563eb); }
+        #bin-kagit .bin-body { background: linear-gradient(180deg, rgba(37,99,235,0.7), rgba(30,58,138,0.9)); }
+        
+        #bin-plastik .bin-lid { background: linear-gradient(135deg, #fde047, #d97706); }
+        #bin-plastik .bin-body { background: linear-gradient(180deg, rgba(217,119,6,0.7), rgba(120,53,15,0.9)); }
+
+        #bin-cam .bin-lid { background: linear-gradient(135deg, #4ade80, #16a34a); }
+        #bin-cam .bin-body { background: linear-gradient(180deg, rgba(22,163,74,0.7), rgba(20,83,45,0.9)); }
+
+        /* Kapak Açılma Animasyonu (Açıldığında .open sınıfı eklenir) */
+        .bin-wrapper.open .bin-lid {
+            transform: rotateX(105deg) translateY(-10px);
+        }
+        
+        /* Kapak açıldığında kutuların içine ışık (Glow) düşmesi efekti */
+        .bin-wrapper.open#bin-kagit .bin-body { box-shadow: inset 0 0 60px var(--kagit-glow), 0 20px 40px rgba(0,0,0,0.5); }
+        .bin-wrapper.open#bin-plastik .bin-body { box-shadow: inset 0 0 60px var(--plastik-glow), 0 20px 40px rgba(0,0,0,0.5); }
+        .bin-wrapper.open#bin-cam .bin-body { box-shadow: inset 0 0 60px var(--cam-glow), 0 20px 40px rgba(0,0,0,0.5); }
+
+        /* Ortak Animasyonlar */
+        @keyframes fadeInDown {
+            from { opacity: 0; transform: translateY(-30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Geliştirici hata ayıklama bilgisi */
+        #debug-info {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            color: rgba(255,255,255,0.2);
+            font-size: 11px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Yükleme Ekranı -->
+    <div id="loading">
+        <div class="spinner"></div>
+        <h2 style="color: #38bdf8; font-weight: 500; font-size: 1.8rem;">Yapay Zekâ Yükleniyor...</h2>
+        <p style="color: var(--text-muted); margin-top: 15px; font-size: 1.1rem;">Lütfen tarayıcınızda kameraya izin verin</p>
+    </div>
+
+    <!-- Başlık -->
+    <header>
+        <h1>Akıllı Geri Dönüşüm İstasyonu</h1>
+        <p>TÜBİTAK 2204 - Nesne Tanıma Destekli Ayrıştırma Sistemi</p>
+    </header>
+
+    <!-- Ana İçerik -->
+    <div class="app-container">
+        <!-- Kamera Görüntüsü -->
+        <div class="camera-wrapper">
+            <video id="camera" autoplay playsinline></video>
+            <div class="scanner-line"></div>
+        </div>
+        
+        <!-- Kamerayı Çevir Butonu -->
+        <button id="switchCameraBtn" class="switch-camera-btn">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/>
+            </svg>
+            Kamerayı Çevir
+        </button>
+
+        <!-- Bildirim/Durum Alanı -->
+        <div class="status-display" id="statusBox">
+            <p id="statusText">Hazır, Nesne Bekleniyor...</p>
+        </div>
+
+        <!-- Çöp Kutuları -->
+        <div class="bins-container">
+            
+            <!-- Kâğıt Kutusu -->
+            <div class="bin-wrapper" id="bin-kagit">
+                <div class="bin-lid"><div class="lid-handle"></div></div>
+                <div class="bin-body">
+                    <div class="bin-icon">📄</div>
+                    <div class="bin-title">Kâğıt</div>
+                </div>
+            </div>
+
+            <!-- Plastik Kutusu -->
+            <div class="bin-wrapper" id="bin-plastik">
+                <div class="bin-lid"><div class="lid-handle"></div></div>
+                <div class="bin-body">
+                    <div class="bin-icon">🥤</div>
+                    <div class="bin-title">Plastik</div>
+                </div>
+            </div>
+
+            <!-- Cam Kutusu -->
+            <div class="bin-wrapper" id="bin-cam">
+                <div class="bin-lid"><div class="lid-handle"></div></div>
+                <div class="bin-body">
+                    <div class="bin-icon">🥛</div>
+                    <div class="bin-title">Cam</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Arka planda kameranın algıladığı ham nesne bilgisi -->
+    <div id="debug-info">Son Algılanan Ham Nesne: Bekleniyor...</div>
+
+    <!-- Uygulama Javascript Kodları -->
+    <script>
+        // İstenilen diziler (Array) birebir kullanılmıştır.
+        const plastikKelimeleri = ['water bottle', 'bottle', 'cup', 'plastic bag', 'bucket', 'pitcher', 'pop bottle'];
+        const kagitKelimeleri = ['envelope', 'paper towel', 'book', 'notebook', 'carton', 'menu', 'binder', 'tissue', 'paper', 'comic book'];
+        const camKelimeleri = ['goblet', 'beaker', 'vase', 'wine bottle', 'beer bottle', 'glass', 'mug', 'cup', 'espresso maker'];
+
+        // HTML Elementlerinin Seçilmesi
+        const video = document.getElementById('camera');
+        const statusText = document.getElementById('statusText');
+        const statusBox = document.getElementById('statusBox');
+        const debugInfo = document.getElementById('debug-info');
+        const switchBtn = document.getElementById('switchCameraBtn');
+        
+        let classifier;
+        // Kapak açıldıktan sonra 3 saniye boyunca sistemi yeni bir şey algılamaması için kilitliyoruz.
+        let isBinAnimating = false; 
+        
+        // Kamera Yönetimi Değişkenleri
+        let currentFacingMode = 'environment'; // Varsayılan olarak arka kamera
+        let currentStream = null; 
+
+        // 1. Kamerayı Başlatma Fonksiyonu
+        async function setupCamera() {
+            try {
+                // Varsa önceki kamera akışını durdur
+                if (currentStream) {
+                    currentStream.getTracks().forEach(track => track.stop());
+                }
+
+                // Tarayıcıdan kamera izni iste (arka kamera varsa arka, yoksa ön kamera kullanılır)
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480, facingMode: currentFacingMode },
+                    audio: false
+                });
+                
+                currentStream = stream;
+                video.srcObject = stream;
+                
+                // Ayna Efekti: Ön kamera (user) ayna gibidir, arka kamera (environment) normaldir
+                if (currentFacingMode === 'user') {
+                    video.style.transform = 'scaleX(-1)';
+                } else {
+                    video.style.transform = 'scaleX(1)';
+                }
+                
+                // Video verisi yüklendiğinde yapay zeka modelini başlat
+                video.onloadeddata = () => {
+                    // Sadece ilk yüklemede modeli başlat
+                    if (!classifier) {
+                        initModel();
+                    }
+                };
+            } catch (error) {
+                console.error("Kamera hatası:", error);
+                document.getElementById('loading').innerHTML = `
+                    <h2 style="color: #ef4444;">Kamera Hatası!</h2>
+                    <p style="margin-top:10px;">Lütfen tarayıcınızın kamera erişimine izin verin ve sayfayı yenileyin.</p>
+                `;
+            }
+        }
+
+        // 2. Yapay Zekâ Modelini (MobileNet) Yükleme Fonksiyonu
+        function initModel() {
+            console.log("MobileNet modeli yükleniyor...");
+            
+            // ml5.js kullanarak MobileNet modelini tanımlanan video elementi ile başlatıyoruz
+            classifier = ml5.imageClassifier('MobileNet', video, () => {
+                console.log('Model başarıyla yüklendi!');
+                
+                // Yükleme (Loading) ekranını yavaşça gizle
+                const loadingScreen = document.getElementById('loading');
+                loadingScreen.style.opacity = '0';
+                setTimeout(() => { loadingScreen.style.display = 'none'; }, 500);
+                
+                // Model hazır, kameradaki görüntüyü analiz etmeye başla
+                classifyFrame();
+            });
+        }
+
+        // 3. Sürekli Görüntü Analizi Yapan Döngü
+        function classifyFrame() {
+            classifier.classify((error, results) => {
+                if (error) {
+                    console.error("Sınıflandırma hatası:", error);
+                    return;
+                }
+
+                // Sadece kapak animasyonu çalışmıyorken sonuçları değerlendir
+                if (!isBinAnimating && results && results.length > 0) {
+                    processResults(results);
+                }
+
+                // Döngüyü devam ettir (Sistemi ve işlemciyi yormamak için 250ms bekleme ekliyoruz)
+                setTimeout(classifyFrame, 250);
+            });
+        }
+
+        // 4. Analiz Sonuçlarını Değerlendirme ve Kutuları Kontrol Etme
+        function processResults(results) {
+            // MobileNet'in ilk (en yüksek ihtimalli) tahmini
+            const topResult = results[0].label.toLowerCase();
+            debugInfo.innerText = "Son Algılanan Ham Nesne: " + topResult;
+
+            let detectedCategory = null;
+            let displayName = "";
+            let colorVar = "";
+
+            // Tahmin metni, tanımladığımız dizilerden herhangi birindeki kelimeyi içeriyor mu?
+            if (plastikKelimeleri.some(word => topResult.includes(word))) {
+                detectedCategory = 'plastik';
+                displayName = "Plastik";
+                colorVar = "var(--plastik-color)";
+                glowVar = "var(--plastik-glow)";
+            } else if (kagitKelimeleri.some(word => topResult.includes(word))) {
+                detectedCategory = 'kagit';
+                displayName = "Kâğıt";
+                colorVar = "var(--kagit-color)";
+                glowVar = "var(--kagit-glow)";
+            } else if (camKelimeleri.some(word => topResult.includes(word))) {
+                detectedCategory = 'cam';
+                displayName = "Cam";
+                colorVar = "var(--cam-color)";
+                glowVar = "var(--cam-glow)";
+            }
+
+            // Eğer bir eşleşme bulunduysa
+            if (detectedCategory) {
+                // UI Güncelle (Büyük Metin Alanı)
+                statusText.innerText = "Algılanan: " + displayName;
+                statusText.style.color = colorVar;
+                statusBox.style.borderColor = colorVar;
+                statusBox.style.boxShadow = `0 10px 30px ${glowVar}`;
+
+                // Eşleşen kategorinin kapağını aç
+                openBin(detectedCategory);
+            } else {
+                // Hiçbir listeye uymayan bir nesne gösterilirse
+                statusText.innerText = "Hazır, Nesne Bekleniyor...";
+                statusText.style.color = "var(--text-main)";
+                statusBox.style.borderColor = "var(--glass-border)";
+                statusBox.style.boxShadow = "0 10px 30px rgba(0,0,0,0.2)";
+            }
+        }
+
+        // 5. Kapak Açma ve 3 Saniye Sonra Kapatma Animasyonu Kontrolü
+        function openBin(category) {
+            isBinAnimating = true; // Yeni algılamaları kilitle (kapak açıkken başka nesne algılamaz)
+            
+            const binElement = document.getElementById(`bin-${category}`);
+            // Kutuya .open class'ı ekleyerek CSS transform animasyonunu tetikle
+            binElement.classList.add('open'); 
+
+            // Tam olarak 3 saniye sonra kapağı kapat ve kilidi kaldır
+            setTimeout(() => {
+                binElement.classList.remove('open');
+                
+                // Durum yazısını ilk "Nesne Bekleniyor" haline döndür
+                statusText.innerText = "Hazır, Nesne Bekleniyor...";
+                statusText.style.color = "var(--text-main)";
+                statusBox.style.borderColor = "var(--glass-border)";
+                statusBox.style.boxShadow = "0 10px 30px rgba(0,0,0,0.2)";
+                
+                // Kapağın kapanma animasyonunun bitmesi için küçük bir süre (500ms) bekle ve kilidi kaldır
+                setTimeout(() => {
+                    isBinAnimating = false;
+                }, 500);
+
+            }, 3000); // 3000 milisaniye = 3 saniye
+        }
+
+        // Kamera Çevirme Butonu Tıklanma Olayı
+        switchBtn.addEventListener('click', () => {
+            currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+            setupCamera();
+        });
+
+        // Sayfa tamamen yüklendiğinde kamerayı ve uygulamayı başlat
+        window.addEventListener('load', setupCamera);
+    </script>
+</body>
+</html>
